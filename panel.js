@@ -49,7 +49,7 @@
     <div id="wakeFx"></div>
     <aside>
       <header><svg viewBox="0 0 32 32" aria-hidden="true"><path stroke="#16664f" stroke-width="2" fill="none" d="M16 16v14m0-3Q6 27 4 20q9-1 12 7m0 0q3-8 12-7-2 7-12 7"/><path fill="#ed9e2b" d="M16 18C6 18 4 8 5 4q6 0 8 5l3-8 3 8q2-5 8-5c1 4-1 14-11 14"/></svg>
-        花田点选助手 <small style="display:inline;margin:0;font-weight:500;color:#52685c">v0.5.9</small><button id="close" aria-label="关闭">×</button></header>
+        花田点选助手 <small style="display:inline;margin:0;font-weight:500;color:#52685c">v0.5.12</small><button id="close" aria-label="关闭">×</button></header>
       <div id="status" role="status">仅在当前游戏页生效；可先点「拖动测试」或开启保持唤醒。</div>
       <label>保持花园唤醒<input type="checkbox" role="switch" id="awake" aria-describedby="activity"></label>
       <div class="row"><button id="wakeTest">拖动测试</button><button id="frameView">全景视野</button><button id="reloadGame">刷新重进</button><button id="stop" hidden>停止</button></div>
@@ -58,7 +58,7 @@
       <div id="orderStats" class="stats-bar" role="status">尚未开始接单 · 累计 0 单</div>
       <div class="row"><button id="orderScan">识别顾客</button><button id="orderRun">一键接单</button></div>
       <label>持续自动接单<input type="checkbox" role="switch" id="autoOrder" aria-describedby="orderActivity"></label>
-      <div id="orderActivity" role="status">首次自动拉到最大视野（双指放大手势），每 10 秒静默巡检花屋绿色对勾与感叹号，空闲不拖动、锁屏自动滑动解锁、连续异常 4 次自动刷新重进；支持自动勾选「快速交付」一步制作交付。</div>
+      <div id="orderActivity" role="status">首次自动拉到最大视野（Ctrl+滚轮），每 10 秒静默巡检花屋绿色对勾与感叹号，空闲不拖动、锁屏自动滑动解锁；找不到花屋最多拖动 4 次后自动刷新并重新拉大视野接单；支持自动勾选「快速交付」一步制作交付。</div>
       <div class="section-title">珍珠蚌雇人（桥右侧）</div>
       <div class="row"><button id="pearlScan">预览3格</button><button id="pearlRun">检查并雇人</button></div>
       <label>自动巡检珍珠蚌<input type="checkbox" role="switch" id="autoPearl" aria-describedby="pearlActivity"></label>
@@ -85,7 +85,7 @@
     });
   };
   const stampNow = () => new Date().toTimeString().slice(0,8);
-  const PANEL_VERSION = '0.5.9';
+  const PANEL_VERSION = '0.5.12';
   const MAX_LOGS = 60;
   const logEntries = [];
   function addLog(level, msg) {
@@ -539,54 +539,6 @@
       try { if (Kbd) hit.canvas.dispatchEvent(new Kbd('keyup', upOpts)); } catch {}
       try { if (Kbd) win.dispatchEvent?.(new Kbd('keyup', upOpts)); } catch {}
     }
-  }
-
-  async function sendPinchZoom(checkFn, center, spreadX, spreadY, {spread = true, rounds = 3} = {}) {
-    const first = inputTarget(checkFn(), center);
-    const win = first.doc.defaultView;
-    if (!first.isLyra || !win?.Touch || !win?.TouchEvent) return false;
-    const makePair = (id1, id2, h1, h2) => {
-      const t1 = new win.Touch({
-        identifier: id1, target: h1.canvas,
-        clientX: h1.clientX, clientY: h1.clientY, pageX: h1.clientX, pageY: h1.clientY, screenX: h1.clientX, screenY: h1.clientY
-      });
-      const t2 = new win.Touch({
-        identifier: id2, target: h2.canvas,
-        clientX: h2.clientX, clientY: h2.clientY, pageX: h2.clientX, pageY: h2.clientY, screenX: h2.clientX, screenY: h2.clientY
-      });
-      return [t1, t2];
-    };
-    for (let r = 0; r < rounds; r++) {
-      const id1 = touchSeq++, id2 = touchSeq++;
-      let lastPair = null;
-      let started = false;
-      try {
-        for (let step = 0; step <= 10; step++) {
-          const k = spread ? (step / 10) : (1 - step / 10);
-          const dx = 16 + (spreadX - 16) * k;
-          const dy = 16 + (spreadY - 16) * k;
-          const h1 = inputTarget(checkFn(), {x: center.x - dx, y: center.y - dy});
-          const h2 = inputTarget(checkFn(), {x: center.x + dx, y: center.y + dy});
-          lastPair = makePair(id1, id2, h1, h2);
-          h1.canvas.dispatchEvent(new win.TouchEvent(step === 0 ? 'touchstart' : 'touchmove', {
-            cancelable: true, bubbles: true, composed: true,
-            touches: lastPair, targetTouches: lastPair, changedTouches: lastPair
-          }));
-          started = true;
-          if (step < 10) await wait(24);
-        }
-        await wait(50);
-      } finally {
-        if (started && lastPair) {
-          first.canvas.dispatchEvent(new win.TouchEvent('touchend', {
-            cancelable: true, bubbles: true, composed: true,
-            touches: [], targetTouches: [], changedTouches: lastPair
-          }));
-        }
-      }
-      await wait(120);
-    }
-    return true;
   }
 
   let bgTimer, bgSeq = 0, wakeDir = 1, wakeCount = 0, wakeUnknownSeen = false, autoZoomTried = false, nextAwakeAt = 0, nextOrderAt = 0, nextPearlAt = 0, lastCanvasInputAt = 0;
@@ -1278,71 +1230,54 @@
         else if (pr.right < origin.box.x + rightBound - 60) leftBound = Math.max(leftBound, pr.right + 12 - origin.box.x);
       }
       const cx = Math.max(leftBound + 40, Math.min(rightBound - 40, (leftBound + rightBound) * 0.5));
-      const sx = Math.max(36, Math.min(a.cw * 0.28, cx - leftBound - 6, rightBound - cx - 6));
-      const sy = vt <= vb ? Math.max(36, Math.min(a.ch * 0.16, cy - vt - 6, vb - cy - 6)) : Math.max(24, origin.box.h * 0.10);
-      return {center: {x: cx, y: cy}, sx, sy};
+      return {center: {x: cx, y: cy}};
     };
 
     if (allowZoomOut && (!ui.houseZoom || ui.houseZoom > 0.75) && (forceZoom || !autoZoomTried)) {
       const prevZoom = ui.houseZoom || null;
       const geom = getSafeZoomGeometry(ui);
-      $('status').textContent = '正在将视野缩放到最大（双指放大手势），以便完整看到所有接单顾客…';
+      $('status').textContent = '正在将视野缩放到最大（Ctrl+滚轮），以便完整看到所有接单顾客…';
       await sendCtrlWheelZoom(() => guard(id), geom.center, -40, 10);
-      await wait(350);
+      await wait(600);
       ui = await read(id, 'order-ui');
       if (ui.screen !== 'garden') return ui;
-      if (prevZoom && ui.houseZoom && ui.houseZoom > prevZoom + 0.08) {
+      if (prevZoom && ui.houseZoom && ui.houseZoom >= prevZoom + 0.20) {
         addLog('INFO', '检测到滚轮缩放方向相反（' + prevZoom + ' -> ' + ui.houseZoom + '），自动反向拉大视野');
         await sendCtrlWheelZoom(() => guard(id), geom.center, 50, 18);
-        await wait(350);
+        await wait(600);
         ui = await read(id, 'order-ui');
         if (ui.screen !== 'garden') return ui;
-      } else if (ui.houseZoom && ui.houseZoom > 0.65 && (!prevZoom || ui.houseZoom < prevZoom - 0.05)) {
-        await sendCtrlWheelZoom(() => guard(id), geom.center, -40, 10);
-        await wait(350);
+      } else if (ui.houseZoom && ui.houseZoom > 0.70 && (!prevZoom || ui.houseZoom < prevZoom - 0.05)) {
+        await sendCtrlWheelZoom(() => guard(id), geom.center, -40, 8);
+        await wait(600);
         ui = await read(id, 'order-ui');
         if (ui.screen !== 'garden') return ui;
       }
-      const widened = !!(ui.houseZoom && (ui.houseZoom <= 0.72 || (prevZoom && ui.houseZoom < prevZoom - 0.08)));
-      if (!widened && origin.isLyra) {
-        const beforePinch = ui.houseZoom || prevZoom;
-        const geom2 = getSafeZoomGeometry(ui);
-        $('status').textContent = '正在发送双指张开手势以拉到最大视野…';
-        await sendPinchZoom(() => guard(id), geom2.center, geom2.sx, geom2.sy, {spread: true, rounds: 3});
-        await wait(350);
-        ui = await read(id, 'order-ui');
-        if (ui.screen !== 'garden') return ui;
-        if (beforePinch && ui.houseZoom && ui.houseZoom > beforePinch + 0.08) {
-          addLog('INFO', '检测到双指缩放方向相反（' + beforePinch + ' -> ' + ui.houseZoom + '），自动反向拉大视野');
-          await sendPinchZoom(() => guard(id), geom2.center, geom2.sx, geom2.sy, {spread: false, rounds: 4});
-          await wait(350);
-          ui = await read(id, 'order-ui');
-          if (ui.screen !== 'garden') return ui;
-        }
-      }
-      addLog('INFO', '最大视野调整完成: zoom=' + (prevZoom || '?') + ' -> ' + (ui.houseZoom || '?') + ' hasHouse=' + ui.hasHouse);
+      addLog('INFO', '最大视野调整完成: zoom=' + (prevZoom || '?') + ' -> ' + (ui.houseZoom || '?') + ' hasHouse=' + ui.hasHouse + ' cust=' + (ui.customers ? ui.customers.length : 0));
       autoZoomTried = true;
     }
 
     if (!ui.hasHouse) {
       const pRes = await read(id, 'pearl-scan');
-      addLog('WARN', '视野内未识别到花屋（pearlFound=' + pRes.found + '），开始拖动地图寻找花屋');
+      addLog('WARN', '视野内未识别到花屋（pearlFound=' + pRes.found + '），开始最多 4 次拖动寻路');
       const area = safeArea(ui);
       const panDirections = pRes.found
-        ? [[[0.24, 0.38], [0.76, 0.60]], [[0.24, 0.38], [0.76, 0.60]], [[0.24, 0.38], [0.76, 0.60]]]
+        ? [
+            [[0.24, 0.38], [0.76, 0.60]],
+            [[0.24, 0.38], [0.76, 0.60]],
+            [[0.24, 0.38], [0.76, 0.60]],
+            [[0.24, 0.50], [0.76, 0.50]],
+          ]
         : [
             [[0.76, 0.36], [0.24, 0.64]],
-            [[0.76, 0.36], [0.24, 0.64]],
-            [[0.24, 0.50], [0.76, 0.50]],
-            [[0.24, 0.50], [0.76, 0.50]],
             [[0.24, 0.50], [0.76, 0.50]],
             [[0.64, 0.72], [0.36, 0.28]],
-            [[0.64, 0.72], [0.36, 0.28]],
-            [[0.24, 0.36], [0.76, 0.64]],
             [[0.24, 0.36], [0.76, 0.64]],
           ];
+      let panAttempts = 0;
       for (const [fromRel, toRel] of panDirections) {
-        $('status').textContent = '正在拖动地图优先寻找花屋工作台…';
+        panAttempts++;
+        $('status').textContent = '正在拖动地图寻找花屋工作台（第 ' + panAttempts + '/' + panDirections.length + ' 次）…';
         phase = 'button';
         await panMap(id, fromRel, toRel, area);
         await wait(450);
@@ -1350,9 +1285,9 @@
         if (ui.screen !== 'garden' || ui.hasHouse) break;
       }
       if (ui.screen === 'garden' && ui.hasHouse) {
-        addLog('INFO', '已拖动找到花屋 zoom=' + (ui.houseZoom || 1) + ' 顾客数=' + ui.customers.length);
+        addLog('INFO', '第 ' + panAttempts + ' 次拖动找到花屋 zoom=' + (ui.houseZoom || 1) + ' 顾客数=' + ui.customers.length);
       } else {
-        addLog('WARN', '拖动寻路结束后仍未定位到花屋（screen=' + ui.screen + '）');
+        addLog('WARN', '已连续拖动 ' + panAttempts + ' 次仍未定位到花屋（screen=' + ui.screen + '）');
       }
     }
 
@@ -1509,14 +1444,14 @@
           if (ORDER_SCREENS.includes(checkedUi.screen)) modal = checkedUi;
           else if (checkedUi.screen === 'garden' && !checkedUi.hasHouse) {
             if (fromAuto) {
-              if (recordOrderError('寻路后仍未识别到花屋')) {
+              if (triggerPageReload('尝试 4 次拖动寻路后仍未识别到花屋')) {
                 setBusyUI(false);
                 return {reloaded: true};
               }
-              $('orderActivity').textContent = '未找到花屋（连续第 ' + consecutiveOrderErrors + '/' + AUTO_RELOAD_THRESHOLD + ' 次），下轮巡检继续尝试 · ' + stampNow();
-              return reset('当前未识别到花屋，下轮继续尝试。');
+              $('orderActivity').textContent = '尝试 4 次拖动仍未找到花屋（刷新冷却中），稍后重试 · ' + stampNow();
+              return reset('尝试 4 次拖动仍未识别到花屋（刷新冷却中），下轮继续尝试。');
             }
-            return reset('未在周边视野找到花屋，请手动将花屋移到画面中后重试。');
+            return reset('已尝试 4 次拖动仍未找到花屋，可点击「刷新重进」或手动将花屋移到画面中后重试。');
           }
         }
         if (!modal) {

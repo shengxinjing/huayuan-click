@@ -330,9 +330,11 @@ function locateClamped(data, samples, cx, cy, rx, ry, limit, margin, drawH, topY
 function findHouseTable(data, drawH = H, topY = 0) {
   const y1 = Math.max(130, topY + 25), y2 = Math.min(700, drawH - 25);
   if (y1 > y2) return null;
-  function matchTable(samples) {
+  const zooms = [1, 0.58, 0.5, 0.65, 0.72, 0.85, 1.15, 1.3, 1.45, 1.6];
+  function matchTable(samples, wideLimit, normalLimit) {
     let bestMatch = null;
-    for (const zoom of [1, 0.58, 0.72, 0.85, 1.15, 1.3, 1.45, 1.6]) {
+    for (const zoom of zooms) {
+      const limit = zoom < 0.8 ? wideLimit : normalLimit;
       const scaled = zoom === 1 ? samples : samples.map(s => [Math.round(s[0] * zoom), Math.round(s[1] * zoom), s[2], s[3], s[4]]);
       let minDx = 0, maxDx = 0, minDy = 0, maxDy = 0;
       for (let k = 0; k < scaled.length; k++) {
@@ -345,7 +347,7 @@ function findHouseTable(data, drawH = H, topY = 0) {
       const cx1 = Math.max(50, -minDx), cx2 = Math.min(455, W - 1 - maxDx);
       const cy1 = Math.max(y1, topY - minDy), cy2 = Math.min(y2, drawH - 1 - maxDy);
       if (cx1 > cx2 || cy1 > cy2) continue;
-      let best = null, cur = 28;
+      let best = null, cur = Math.max(26, limit + 5);
       for (let y = cy1; y <= cy2; y += 2) {
         for (let x = cx1; x <= cx2; x += 2) {
           const score = errorAt(data, scaled, x, y, cur);
@@ -368,7 +370,7 @@ function findHouseTable(data, drawH = H, topY = 0) {
             }
           }
         }
-        if (fine.score < 18 && (!bestMatch || fine.score < bestMatch.score)) {
+        if (fine.score < limit && (!bestMatch || fine.score < bestMatch.score)) {
           bestMatch = fine;
           if (fine.score < 12) break;
         }
@@ -376,9 +378,9 @@ function findHouseTable(data, drawH = H, topY = 0) {
     }
     return bestMatch;
   }
-  const classic = matchTable(markers.houseTable);
+  const classic = matchTable(markers.houseTable, 20, 18);
   if (classic && classic.score < 15) return classic;
-  const wood = matchTable(markers.houseTableWood);
+  const wood = matchTable(markers.houseTableWood, 25, 21);
   if (!classic) return wood;
   if (!wood) return classic;
   return wood.score < classic.score ? wood : classic;

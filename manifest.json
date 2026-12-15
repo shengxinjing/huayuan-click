@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "花田点选助手",
-  "version": "0.5.9",
+  "version": "0.5.12",
   "description": "在我的花园世界常驻防锁屏、避开工作台防漂移、连续异常自动刷新重进并恢复挂机、支持快速交付与巡检珍珠蚌雇人。",
   "permissions": ["activeTab", "scripting"],
   "host_permissions": ["<all_urls>"],
