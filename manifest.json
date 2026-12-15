@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "花田点选助手",
+  "version": "0.5.7",
+  "description": "在我的花园世界常驻防锁屏、巡检及操作前自动关闭遗留花艺/红X/活动弹窗、支持花屋快速交付勾选与一步制作交付、识别绿色对勾直接交付与感叹号制作交付、巡检珍珠蚌雇人补满。",
+  "permissions": ["activeTab", "scripting"],
+  "content_scripts": [{
+    "matches": ["https://www.wanyiwan.top/game/xjskp", "https://www.wanyiwan.top/game/xjskp/", "https://www.wanyiwan.top/game/xjskp?*", "https://www.wanyiwan.top/game/xjskp/?*"],
+    "all_frames": false,
+    "world": "MAIN",
+    "run_at": "document_start",
+    "js": ["garden-state.js"]
+  }],
+  "action": { "default_title": "打开或关闭花田点选助手" },
+  "background": { "service_worker": "worker.js" }
+}
