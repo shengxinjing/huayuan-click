@@ -58,7 +58,7 @@
       <div id="orderStats" class="stats-bar" role="status">尚未开始接单 · 累计 0 单</div>
       <div class="row"><button id="orderScan">识别顾客</button><button id="orderRun">一键接单</button></div>
       <label>持续自动接单<input type="checkbox" role="switch" id="autoOrder" aria-describedby="orderActivity"></label>
-      <div id="orderActivity" role="status">每 10 秒静默巡检花屋绿色对勾与感叹号（空闲不拖动不缩放，发现省电锁屏自动滑动解锁，连续异常 4 次自动刷新重进）；支持自动勾选「快速交付」一步制作交付。</div>
+      <div id="orderActivity" role="status">首次自动拉到最大视野（双指放大手势），每 10 秒静默巡检花屋绿色对勾与感叹号，空闲不拖动、锁屏自动滑动解锁、连续异常 4 次自动刷新重进；支持自动勾选「快速交付」一步制作交付。</div>
       <div class="section-title">珍珠蚌雇人（桥右侧）</div>
       <div class="row"><button id="pearlScan">预览3格</button><button id="pearlRun">检查并雇人</button></div>
       <label>自动巡检珍珠蚌<input type="checkbox" role="switch" id="autoPearl" aria-describedby="pearlActivity"></label>
@@ -511,7 +511,7 @@
     }
   }
 
-  async function sendCtrlWheelZoomOut(checkFn, p, steps = 6) {
+  async function sendCtrlWheelZoom(checkFn, p, deltaY = -40, steps = 10) {
     let hit = inputTarget(checkFn(), p);
     const win = hit.doc.defaultView || window;
     const Kbd = win.KeyboardEvent || globalThis.KeyboardEvent;
@@ -528,11 +528,11 @@
         if (Whl) {
           hit.canvas.dispatchEvent(new Whl('wheel', {
             bubbles: true, cancelable: true, composed: true, view: win,
-            ctrlKey: true, deltaMode: 0, deltaX: 0, deltaY: 200, deltaZ: 0,
+            ctrlKey: true, deltaMode: 0, deltaX: 0, deltaY, deltaZ: 0,
             clientX: hit.clientX, clientY: hit.clientY, screenX: hit.clientX, screenY: hit.clientY
           }));
         }
-        await wait(70);
+        await wait(45);
       }
     } finally {
       const upOpts = {...keyOpts, ctrlKey: false};
@@ -541,7 +541,7 @@
     }
   }
 
-  async function sendPinchZoomOut(checkFn, center, spreadX, spreadY, rounds = 2) {
+  async function sendPinchZoom(checkFn, center, spreadX, spreadY, {spread = true, rounds = 3} = {}) {
     const first = inputTarget(checkFn(), center);
     const win = first.doc.defaultView;
     if (!first.isLyra || !win?.Touch || !win?.TouchEvent) return false;
@@ -561,10 +561,10 @@
       let lastPair = null;
       let started = false;
       try {
-        for (let step = 0; step <= 8; step++) {
-          const k = 1 - step / 8;
-          const dx = 18 + (spreadX - 18) * k;
-          const dy = 18 + (spreadY - 18) * k;
+        for (let step = 0; step <= 10; step++) {
+          const k = spread ? (step / 10) : (1 - step / 10);
+          const dx = 16 + (spreadX - 16) * k;
+          const dy = 16 + (spreadY - 16) * k;
           const h1 = inputTarget(checkFn(), {x: center.x - dx, y: center.y - dy});
           const h2 = inputTarget(checkFn(), {x: center.x + dx, y: center.y + dy});
           lastPair = makePair(id1, id2, h1, h2);
@@ -573,8 +573,9 @@
             touches: lastPair, targetTouches: lastPair, changedTouches: lastPair
           }));
           started = true;
-          if (step < 8) await wait(24);
+          if (step < 10) await wait(24);
         }
+        await wait(50);
       } finally {
         if (started && lastPair) {
           first.canvas.dispatchEvent(new win.TouchEvent('touchend', {
@@ -1087,8 +1088,9 @@
           nextOrderAt = Date.now() + ORDER_INTERVAL;
           const openOrder = ORDER_SCREENS.includes(view.screen);
           const needsFrame = !openOrder && !view.hasHouse;
+          const needsWide = !openOrder && !autoZoomTried && (!view.houseZoom || view.houseZoom > 0.75);
           const pending = openOrder || (view.hasHouse && view.customers.some(c => !isSkippedCustomer(c, autoSkipped)));
-          if (pending || needsFrame) {
+          if (pending || needsFrame || needsWide) {
             const orderRes = await runOrders({fromAuto: true});
             if (orderRes && orderRes.reloaded) return;
             const doneNow = Date.now();
@@ -1259,40 +1261,66 @@
     return h.x - 115 * z >= 18 && h.x + 115 * z <= 485 && h.y - 215 * z >= 180 && h.y <= 610;
   }
 
-  async function ensureOrderView(id, {allowZoomOut = false, forceZoom = false, initialUi = null} = {}) {
+  async function ensureOrderView(id, {allowZoomOut = true, forceZoom = false, initialUi = null} = {}) {
     let ui = initialUi && initialUi.screen === 'garden' ? initialUi : await ensureGarden(id);
     if (ui.screen !== 'garden') return ui;
     const safeArea = u => (u && u.content && u.content.cw >= 120) ? u.content : fallbackArea(origin.box);
-    const getCenter = u => {
+    const getSafeZoomGeometry = u => {
       const a = safeArea(u);
       const vt = Math.max(a.oy + 24, -origin.box.y + 40);
       const vb = Math.min(a.oy + a.ch - 24, origin.box.vh - origin.box.y - 40);
       const cy = vt <= vb ? (vt + vb) * 0.5 : (origin.box.h * 0.5);
-      return {x: a.ox + a.cw * 0.5, y: cy};
+      let leftBound = a.ox + 16;
+      let rightBound = a.ox + a.cw - 16;
+      const pr = panel.getBoundingClientRect?.();
+      if (pr && pr.width > 0 && pr.height > 0 && origin.box.y + cy >= pr.top - 4 && origin.box.y + cy <= pr.bottom + 4) {
+        if (pr.left > origin.box.x + leftBound + 60) rightBound = Math.min(rightBound, pr.left - 12 - origin.box.x);
+        else if (pr.right < origin.box.x + rightBound - 60) leftBound = Math.max(leftBound, pr.right + 12 - origin.box.x);
+      }
+      const cx = Math.max(leftBound + 40, Math.min(rightBound - 40, (leftBound + rightBound) * 0.5));
+      const sx = Math.max(36, Math.min(a.cw * 0.28, cx - leftBound - 6, rightBound - cx - 6));
+      const sy = vt <= vb ? Math.max(36, Math.min(a.ch * 0.16, cy - vt - 6, vb - cy - 6)) : Math.max(24, origin.box.h * 0.10);
+      return {center: {x: cx, y: cy}, sx, sy};
     };
 
     if (allowZoomOut && (!ui.houseZoom || ui.houseZoom > 0.75) && (forceZoom || !autoZoomTried)) {
-      $('status').textContent = '正在尝试缩小视野（Ctrl+滚轮）以便同时看到花屋和珍珠蚌…';
       const prevZoom = ui.houseZoom || null;
-      const area = safeArea(ui);
-      await sendCtrlWheelZoomOut(() => guard(id), getCenter(ui), 6);
+      const geom = getSafeZoomGeometry(ui);
+      $('status').textContent = '正在将视野缩放到最大（双指放大手势），以便完整看到所有接单顾客…';
+      await sendCtrlWheelZoom(() => guard(id), geom.center, -40, 10);
       await wait(350);
       ui = await read(id, 'order-ui');
       if (ui.screen !== 'garden') return ui;
-      const shrunk = !!(ui.houseZoom && (ui.houseZoom <= 0.75 || (prevZoom && ui.houseZoom < prevZoom - 0.08)));
-      if (!shrunk && origin.isLyra) {
-        $('status').textContent = '滚轮未明显缩放，正在尝试双指捏合缩小视野…';
-        await sendPinchZoomOut(
-          () => guard(id),
-          getCenter(ui),
-          Math.max(45, area.cw * 0.24),
-          Math.max(45, area.ch * 0.14),
-          2
-        );
+      if (prevZoom && ui.houseZoom && ui.houseZoom > prevZoom + 0.08) {
+        addLog('INFO', '检测到滚轮缩放方向相反（' + prevZoom + ' -> ' + ui.houseZoom + '），自动反向拉大视野');
+        await sendCtrlWheelZoom(() => guard(id), geom.center, 50, 18);
+        await wait(350);
+        ui = await read(id, 'order-ui');
+        if (ui.screen !== 'garden') return ui;
+      } else if (ui.houseZoom && ui.houseZoom > 0.65 && (!prevZoom || ui.houseZoom < prevZoom - 0.05)) {
+        await sendCtrlWheelZoom(() => guard(id), geom.center, -40, 10);
         await wait(350);
         ui = await read(id, 'order-ui');
         if (ui.screen !== 'garden') return ui;
       }
+      const widened = !!(ui.houseZoom && (ui.houseZoom <= 0.72 || (prevZoom && ui.houseZoom < prevZoom - 0.08)));
+      if (!widened && origin.isLyra) {
+        const beforePinch = ui.houseZoom || prevZoom;
+        const geom2 = getSafeZoomGeometry(ui);
+        $('status').textContent = '正在发送双指张开手势以拉到最大视野…';
+        await sendPinchZoom(() => guard(id), geom2.center, geom2.sx, geom2.sy, {spread: true, rounds: 3});
+        await wait(350);
+        ui = await read(id, 'order-ui');
+        if (ui.screen !== 'garden') return ui;
+        if (beforePinch && ui.houseZoom && ui.houseZoom > beforePinch + 0.08) {
+          addLog('INFO', '检测到双指缩放方向相反（' + beforePinch + ' -> ' + ui.houseZoom + '），自动反向拉大视野');
+          await sendPinchZoom(() => guard(id), geom2.center, geom2.sx, geom2.sy, {spread: false, rounds: 4});
+          await wait(350);
+          ui = await read(id, 'order-ui');
+          if (ui.screen !== 'garden') return ui;
+        }
+      }
+      addLog('INFO', '最大视野调整完成: zoom=' + (prevZoom || '?') + ' -> ' + (ui.houseZoom || '?') + ' hasHouse=' + ui.hasHouse);
       autoZoomTried = true;
     }
 
@@ -1390,7 +1418,7 @@
       place(origin.box);
       const ui = await ensureGarden(id);
       if (ui.screen === 'garden') {
-        await ensureOrderView(id, {allowZoomOut: false, initialUi: ui});
+        await ensureOrderView(id, {allowZoomOut: true, initialUi: ui});
       }
       const res = await read(id, 'order-scan');
       setBusyUI(false);
@@ -1476,7 +1504,7 @@
             throw Error('进入接单时检测到锁屏，已连续重试 4 次滑动解锁仍失败（slider=' + JSON.stringify(checkedUi.slider) + '）');
           }
           if (checkedUi.screen === 'garden') {
-            checkedUi = await ensureOrderView(id, {allowZoomOut: false, initialUi: checkedUi});
+            checkedUi = await ensureOrderView(id, {allowZoomOut: true, initialUi: checkedUi});
           }
           if (ORDER_SCREENS.includes(checkedUi.screen)) modal = checkedUi;
           else if (checkedUi.screen === 'garden' && !checkedUi.hasHouse) {
