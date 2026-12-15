@@ -49,7 +49,7 @@
     <div id="wakeFx"></div>
     <aside>
       <header><svg viewBox="0 0 32 32" aria-hidden="true"><path stroke="#16664f" stroke-width="2" fill="none" d="M16 16v14m0-3Q6 27 4 20q9-1 12 7m0 0q3-8 12-7-2 7-12 7"/><path fill="#ed9e2b" d="M16 18C6 18 4 8 5 4q6 0 8 5l3-8 3 8q2-5 8-5c1 4-1 14-11 14"/></svg>
-        花田点选助手 <small style="display:inline;margin:0;font-weight:500;color:#52685c">v0.5.7</small><button id="close" aria-label="关闭">×</button></header>
+        花田点选助手 <small style="display:inline;margin:0;font-weight:500;color:#52685c">v0.5.8</small><button id="close" aria-label="关闭">×</button></header>
       <div id="status" role="status">仅在当前游戏页生效；可先点「拖动测试」或开启保持唤醒。</div>
       <label>保持花园唤醒<input type="checkbox" role="switch" id="awake" aria-describedby="activity"></label>
       <div class="row"><button id="wakeTest">拖动测试</button><button id="frameView">全景视野</button><button id="stop" hidden>停止</button></div>
@@ -72,7 +72,7 @@
   const panel = root.querySelector('aside');
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   const stampNow = () => new Date().toTimeString().slice(0,8);
-  const PANEL_VERSION = '0.5.7';
+  const PANEL_VERSION = '0.5.8';
   const MAX_LOGS = 60;
   const logEntries = [];
   function addLog(level, msg) {
@@ -87,18 +87,20 @@
     }
   }
   function buildDiagnosticDump() {
-    let engine = '未就绪', boxDesc = 'none';
+    let engine = '未就绪', boxDesc = 'none', bottomClip = 0;
+    const dpr = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1;
     try {
       const g = origin || game();
       engine = g.isLyra ? 'Lyra' : 'PaladinX';
       boxDesc = Math.round(g.box.w) + 'x' + Math.round(g.box.h) + '@' + Math.round(g.box.x) + ',' + Math.round(g.box.y);
+      bottomClip = Math.max(0, Math.round(g.box.y + g.box.h - g.box.vh));
     } catch (e) {
       engine = '异常:' + (e && e.message ? e.message : e);
     }
     const header = [
       '花田点选助手 v' + PANEL_VERSION,
       'URL=' + location.href,
-      'engine=' + engine + ' box=' + boxDesc + ' hidden=' + document.hidden,
+      'engine=' + engine + ' box=' + boxDesc + ' vp=' + innerWidth + 'x' + innerHeight + ' dpr=' + dpr + ' bottomClip=' + bottomClip + 'px hidden=' + document.hidden,
       'switches=[唤醒:' + $('awake').checked + ', 自动接单:' + $('autoOrder').checked + ', 自动珍珠:' + $('autoPearl').checked + '] wakeCount=' + wakeCount,
       'stats=' + ($('orderStats')?.textContent || ''),
       '--- LOGS (' + logEntries.length + ') ---'
@@ -849,7 +851,7 @@
       }
       if (nextPt) {
         dismissed++;
-        addLog('WARN', '关闭阻挡画面 screen=' + view.screen + ' -> click(' + Math.round(nextPt.x) + ',' + Math.round(nextPt.y) + ') #' + dismissed);
+        addLog('WARN', '关闭阻挡画面 screen=' + view.screen + (view.diag ? ' [' + view.diag + ']' : '') + ' -> click(' + Math.round(nextPt.x) + ',' + Math.round(nextPt.y) + ') #' + dismissed);
         setStatus(nextLabel + '（第 ' + dismissed + ' 次）…');
         await clickPoint(nextPt);
         await wait(nextWait);
@@ -1432,7 +1434,7 @@
           }
         }
         if (!ORDER_SCREENS.includes(modal.screen)) {
-          throw Error('点击顾客后未识别到订单弹窗，已停止。');
+          throw Error('点击顾客后未识别到订单弹窗（当前: ' + modal.screen + (modal.diag ? ' ' + modal.diag : '') + '），已停止。');
         }
         if ((modal.screen === 'order-make' || modal.screen === 'order-quick-deliver') &&
             modal.quickDeliver && !modal.quickDeliver.checked && modal.quickDeliver.checkbox) {
@@ -1854,6 +1856,10 @@
       if ($('status').textContent === WAIT_FRAME_MSG || $('status').textContent.startsWith('把花屋') || $('status').textContent.startsWith('仅在当前游戏页')) {
         $('status').textContent = '游戏已就绪（' + engine + ' 引擎）。可点「立即拖动测试」或开启保持唤醒。';
         addLog('INFO', '面板已挂载（v' + PANEL_VERSION + ', ' + engine + ' 引擎, ' + Math.round(g.box.w) + 'x' + Math.round(g.box.h) + '）');
+        const bottomClip = Math.max(0, Math.round(g.box.y + g.box.h - g.box.vh));
+        if (bottomClip > 16) {
+          addLog('WARN', '游戏画面底部超出窗口可视区域 ' + bottomClip + 'px（box.h=' + Math.round(g.box.h) + ', vh=' + Math.round(g.box.vh) + '），若识别不到底部按钮可按 Cmd/Ctrl+- 稍微缩小页面');
+        }
       }
     } catch (e) {
       if (e.transient && host.isConnected) {

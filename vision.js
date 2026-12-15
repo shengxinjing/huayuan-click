@@ -920,7 +920,7 @@ function inspect(image, box, step, point) {
   const minY = topClip;
   const maxX = Math.min(box.w, box.vw - box.x);
   const maxY = Math.min(box.h, box.vh - box.y);
-  let backFallback = null, popupFallback = null, primaryDiag = null;
+  let backFallback = null, popupFallback = null, firstPrimary = null;
   for (const scale of scales) {
     const topY = Math.min(H - 1, Math.round(Math.max(0, topClip - oy) / scale));
     const visSrcY = Math.max(0, box.y + oy);
@@ -932,13 +932,8 @@ function inspect(image, box, step, point) {
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(image, (box.x + ox) * sx, visSrcY * sy, W * scale * sx, visDrawH * scale * sy, 0, topY, W, visDrawH);
     const data = ctx.getImageData(0, 0, W, H).data;
-    if (!primaryDiag && step === 'order-ui') {
-      const ns = scanBand(data, markers.orderNoStock, 112, 460, 196, 835, 65, 65, 14, drawH, topY);
-      const cl = scanBand(data, markers.orderClose, 435, 60, 490, 340, 65, 65, 12, drawH, topY);
-      primaryDiag = 'sc=' + scale.toFixed(3) + ' dH=' + drawH + ' topY=' + topY + ' cw=' + cw + ' ch=' + ch +
-        ' vw=' + box.vw + 'x' + box.vh + ' by=' + Math.round(box.y) + ' bh=' + Math.round(box.h) +
-        ' ns=' + (ns ? ns.y + ':' + ns.score.toFixed(1) : 'none') +
-        ' cl=' + (cl ? cl.y + ':' + cl.score.toFixed(1) : 'none');
+    if (!firstPrimary && step === 'order-ui') {
+      firstPrimary = {scale, visSrcY, visDrawH, drawH, topY};
     }
     const inBox = (p, pxPad, pyPad) =>
       ox + (p.x - pxPad) * scale >= minX &&
@@ -1077,6 +1072,21 @@ function inspect(image, box, step, point) {
     if (step === 'verify') return {gone: !plant};
   }
   if ((step === 'awake' || step === 'order-ui') && (popupFallback || backFallback)) return popupFallback || backFallback;
-  if (step === 'awake' || step === 'order-ui') return {screen:'unknown', dismiss, content, ...(primaryDiag ? {diag: primaryDiag} : {})};
+  if (step === 'awake' || step === 'order-ui') {
+    let diag;
+    if (firstPrimary) {
+      const p = firstPrimary;
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(image, (box.x + ox) * sx, p.visSrcY * sy, W * p.scale * sx, p.visDrawH * p.scale * sy, 0, p.topY, W, p.visDrawH);
+      const pd = ctx.getImageData(0, 0, W, H).data;
+      const ns = scanBand(pd, markers.orderNoStock, 112, 460, 196, 835, 65, 65, 14, p.drawH, p.topY);
+      const cl = scanBand(pd, markers.orderClose, 435, 60, 490, 340, 65, 65, 12, p.drawH, p.topY);
+      diag = 'sc=' + p.scale.toFixed(3) + ' dH=' + p.drawH + ' topY=' + p.topY + ' cw=' + cw + ' ch=' + ch +
+        ' vw=' + box.vw + 'x' + box.vh + ' by=' + Math.round(box.y) + ' bh=' + Math.round(box.h) +
+        ' ns=' + (ns ? ns.y + ':' + ns.score.toFixed(1) : 'none') +
+        ' cl=' + (cl ? cl.y + ':' + cl.score.toFixed(1) : 'none');
+    }
+    return {screen:'unknown', dismiss, content, ...(diag ? {diag} : {})};
+  }
   throw Error('未认出花园主页。请关闭弹窗、退出省电模式，并让画面顶部完整可见。');
 }
