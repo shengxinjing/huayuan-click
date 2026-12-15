@@ -18,8 +18,8 @@
       #close {margin-left:auto;background:transparent;font-size:20px;padding:0 5px}
       #status {margin:12px 0 14px;min-height:41px;font-size:13px}
       .section-title {margin:12px 0 6px;border-top:1px solid #e0e7db;padding-top:10px;font-size:13px;font-weight:600}
-      .row {display:flex;gap:8px;align-items:center}
-      .row button {flex:1}
+      .row {display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+      .row button {flex:1;white-space:nowrap;padding:8px 6px}
       #orderRun {background:#c87a19;color:white}
       #pearlRun {background:#2a6f97;color:white}
       #stop {background:#ffe5dc;color:#8d3224}
@@ -49,16 +49,16 @@
     <div id="wakeFx"></div>
     <aside>
       <header><svg viewBox="0 0 32 32" aria-hidden="true"><path stroke="#16664f" stroke-width="2" fill="none" d="M16 16v14m0-3Q6 27 4 20q9-1 12 7m0 0q3-8 12-7-2 7-12 7"/><path fill="#ed9e2b" d="M16 18C6 18 4 8 5 4q6 0 8 5l3-8 3 8q2-5 8-5c1 4-1 14-11 14"/></svg>
-        花田点选助手 <small style="display:inline;margin:0;font-weight:500;color:#52685c">v0.5.8</small><button id="close" aria-label="关闭">×</button></header>
+        花田点选助手 <small style="display:inline;margin:0;font-weight:500;color:#52685c">v0.5.9</small><button id="close" aria-label="关闭">×</button></header>
       <div id="status" role="status">仅在当前游戏页生效；可先点「拖动测试」或开启保持唤醒。</div>
       <label>保持花园唤醒<input type="checkbox" role="switch" id="awake" aria-describedby="activity"></label>
-      <div class="row"><button id="wakeTest">拖动测试</button><button id="frameView">全景视野</button><button id="stop" hidden>停止</button></div>
-      <div id="activity" role="status">每 15 秒微幅往返拖动防锁屏；打开后将一直保持唤醒状态（仅手动关闭 / Esc / 关闭面板时退出）。</div>
+      <div class="row"><button id="wakeTest">拖动测试</button><button id="frameView">全景视野</button><button id="reloadGame">刷新重进</button><button id="stop" hidden>停止</button></div>
+      <div id="activity" role="status">每 15 秒静默巡检（空闲不拖动画面，避免视野偏位）；检测到省电锁屏自动向右滑动解锁，检测到弹窗/子页面自动关闭。</div>
       <div class="section-title">顾客接单（花屋）</div>
       <div id="orderStats" class="stats-bar" role="status">尚未开始接单 · 累计 0 单</div>
       <div class="row"><button id="orderScan">识别顾客</button><button id="orderRun">一键接单</button></div>
       <label>持续自动接单<input type="checkbox" role="switch" id="autoOrder" aria-describedby="orderActivity"></label>
-      <div id="orderActivity" role="status">每 10 秒优先巡检花屋绿色对勾与感叹号（不自动缩放，优先寻找花屋，报错自动重试并联动防锁屏）；支持自动勾选「快速交付」一步制作交付。</div>
+      <div id="orderActivity" role="status">每 10 秒静默巡检花屋绿色对勾与感叹号（空闲不拖动不缩放，发现省电锁屏自动滑动解锁，连续异常 4 次自动刷新重进）；支持自动勾选「快速交付」一步制作交付。</div>
       <div class="section-title">珍珠蚌雇人（桥右侧）</div>
       <div class="row"><button id="pearlScan">预览3格</button><button id="pearlRun">检查并雇人</button></div>
       <label>自动巡检珍珠蚌<input type="checkbox" role="switch" id="autoPearl" aria-describedby="pearlActivity"></label>
@@ -70,9 +70,22 @@
   document.documentElement.append(host);
   const $ = id => root.getElementById(id);
   const panel = root.querySelector('aside');
-  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const wait = ms => {
+    const d = Math.max(0, Number(ms) || 0);
+    if (!document.hidden || d < 40 || d > 25000 || typeof chrome === 'undefined' || !chrome?.runtime?.sendMessage) {
+      return new Promise(resolve => setTimeout(resolve, d));
+    }
+    return new Promise(resolve => {
+      let settled = false;
+      const done = () => { if (!settled) { settled = true; clearTimeout(t); resolve(); } };
+      const t = setTimeout(done, d + 150);
+      try {
+        Promise.resolve(chrome.runtime.sendMessage({kind: 'garden-wait', ms: d})).then(done, () => {});
+      } catch {}
+    });
+  };
   const stampNow = () => new Date().toTimeString().slice(0,8);
-  const PANEL_VERSION = '0.5.8';
+  const PANEL_VERSION = '0.5.9';
   const MAX_LOGS = 60;
   const logEntries = [];
   function addLog(level, msg) {
@@ -101,7 +114,7 @@
       '花田点选助手 v' + PANEL_VERSION,
       'URL=' + location.href,
       'engine=' + engine + ' box=' + boxDesc + ' vp=' + innerWidth + 'x' + innerHeight + ' dpr=' + dpr + ' bottomClip=' + bottomClip + 'px hidden=' + document.hidden,
-      'switches=[唤醒:' + $('awake').checked + ', 自动接单:' + $('autoOrder').checked + ', 自动珍珠:' + $('autoPearl').checked + '] wakeCount=' + wakeCount,
+      'switches=[唤醒:' + $('awake').checked + ', 自动接单:' + $('autoOrder').checked + ', 自动珍珠:' + $('autoPearl').checked + '] wakeCount=' + wakeCount + ' errStreak=' + consecutiveOrderErrors,
       'stats=' + ($('orderStats')?.textContent || ''),
       '--- LOGS (' + logEntries.length + ') ---'
     ].join('\n');
@@ -147,9 +160,25 @@
   const AWAKE_INTERVAL = 15000;
   const ORDER_INTERVAL = 10000;
   const PEARL_INTERVAL = 60000;
+  const AUTO_RELOAD_THRESHOLD = 4;
+  const AUTO_RELOAD_COOLDOWN_MS = 120000;
+  const RESUME_STORAGE_KEY = 'garden_click_auto_resume_v1';
+  const RELOAD_AT_KEY = 'garden_click_last_reload_at_v1';
+  const RESUME_TTL_MS = 180000;
   const WAIT_FRAME_MSG = '等待游戏框架加载完成…（加载完毕后自动就绪）';
   let epoch = 0, busy = false, orderPoints = [], origin, lastShot = 0, initTimer = 0, touchSeq = 10000;
+  let consecutiveOrderErrors = 0, lastOrderErrorAt = 0, postReloadGraceUntil = 0, resumeHandled = false;
   const autoSkipped = [];
+
+  function readSession(key) {
+    try { return typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(key) : null; } catch { return null; }
+  }
+  function writeSession(key, val) {
+    try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(key, val); } catch {}
+  }
+  function removeSession(key) {
+    try { if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(key); } catch {}
+  }
 
   function transientError(msg) {
     const e = Error(msg);
@@ -285,6 +314,8 @@
 
   function stopAll() {
     autoSkipped.length = 0;
+    consecutiveOrderErrors = 0;
+    lastOrderErrorAt = 0;
     disableAwake('保持唤醒已关闭。');
     disableAutoOrder('持续自动接单已关闭。');
     disableAutoPearl('自动巡检珍珠蚌已关闭。');
@@ -292,6 +323,8 @@
   }
   function stopTask() {
     autoSkipped.length = 0;
+    consecutiveOrderErrors = 0;
+    lastOrderErrorAt = 0;
     if ($('autoOrder').checked) disableAutoOrder('持续自动接单已关闭。');
     if ($('autoPearl').checked) disableAutoPearl('自动巡检珍珠蚌已关闭。');
     reset('已停止当前任务。' + ($('awake').checked ? '保持唤醒仍开启。' : '重新识别后才能继续。'));
@@ -332,29 +365,14 @@
 
   let phase = '';
   document.addEventListener('visibilitychange', () => {
-    if (bgEnabled()) {
-      if (document.hidden) {
-        addLog('INFO', '标签页隐藏，后台任务暂停等待返回');
-        if ($('awake').checked) $('activity').textContent = '标签页隐藏，保持唤醒等待回来恢复。';
-        if ($('autoOrder').checked) $('orderActivity').textContent = '标签页隐藏，自动接单等待回来恢复。';
-        if ($('autoPearl').checked) $('pearlActivity').textContent = '标签页隐藏，巡检珍珠蚌已暂停。';
-      } else {
-        addLog('INFO', '回到标签页，自动恢复后台任务');
-        if ($('awake').checked) {
-          nextAwakeAt = Math.min(nextAwakeAt, Date.now() + 1000);
-          $('activity').textContent = '已回到标签页，保持唤醒继续运行中…';
-        }
-        if ($('autoOrder').checked) {
-          nextOrderAt = Math.min(nextOrderAt, Date.now() + 1000);
-          $('orderActivity').textContent = '已回到标签页，自动接单继续运行中…';
-        }
-      }
-      scheduleBg(1000);
+    if (!bgEnabled()) return;
+    if (document.hidden) {
+      addLog('INFO', '窗口进入后台/被其他应用遮挡，继续尝试后台巡检（请保持本标签页激活且不要最小化）');
+      scheduleBg();
+    } else {
+      addLog('INFO', '窗口回到前台');
+      if (!busy) scheduleBg(500);
     }
-    if (!document.hidden || !busy) return;
-    if (phase === 'order-scan' || phase === 'order-ui' || phase === 'pearl-scan') {
-      $('status').textContent = '已暂停。回到标签页后会继续核对目标。';
-    } else reset('操作被切换打断，请确认游戏状态后重新识别。');
   }, options);
 
   function scanBox(box) {
@@ -374,12 +392,10 @@
     for (;;) {
       await wait(Math.max(0, lastShot+720-performance.now()));
       guard(id);
-      while (document.hidden) { await wait(350); guard(id); }
       lastShot = performance.now();
       const result = await chrome.runtime.sendMessage({kind:'garden-scan',step,point,box:scanBox(origin.box)});
       guard(id);
-      if (document.hidden && (step==='order-scan' || step==='order-ui' || step==='pearl-scan')) continue;
-      if (document.hidden || result.error) throw Error(result.error || '画面不可见。');
+      if (result.error) throw Error(result.error);
       return result.value;
     }
   }
@@ -390,7 +406,7 @@
     const {canvas,doc,isLyra,box,left,top,sx,sy} = view;
     const x = box.x + p.x, y = box.y + p.y;
     const clientX = (x-left)/sx, clientY = (y-top)/sy;
-    if (document.hidden || x < 0 || y < 0 || x >= innerWidth || y >= innerHeight || clientX < 0 || clientY < 0)
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight || clientX < 0 || clientY < 0)
       throw Error('目标被遮挡或页面不可见，已停止。');
     const pr = panel.getBoundingClientRect?.();
     if ((pr && pr.width > 0 && pr.height > 0 && x >= pr.left && x <= pr.right && y >= pr.top && y <= pr.bottom) ||
@@ -599,14 +615,35 @@
     const visTop = Math.max(a.oy + 24, -box.y + 40);
     const visBot = Math.min(a.oy + a.ch - 24, box.vh - box.y - 40);
     const clampY = y => visTop <= visBot ? Math.max(visTop, Math.min(visBot, y)) : (visTop + visBot) * 0.5;
-    const p0 = {x: a.ox + a.cw * 0.48, y: clampY((visTop + visBot) * 0.52)};
-    const p1 = {x: Math.max(a.ox + 16, Math.min(a.ox + a.cw - 16, p0.x + wakeDir * 28)), y: p0.y};
-    const outPath = Array.from({length: 7}, (_, i) => ({x: p0.x + (p1.x - p0.x) * i / 6, y: p0.y}));
-    const backPath = Array.from({length: 7}, (_, i) => ({x: p1.x + (p0.x - p1.x) * i / 6, y: p0.y}));
+    const dragY = clampY(a.oy + a.ch * 0.29);
+    const pr = panel.getBoundingClientRect?.();
+    let safeLeft = a.ox + 16;
+    let safeRight = a.ox + a.cw - 16;
+    if (pr && pr.width > 0 && pr.height > 0 && box.y + dragY >= pr.top - 4 && box.y + dragY <= pr.bottom + 4) {
+      if (pr.left > box.x + safeLeft + 48) safeRight = Math.min(safeRight, pr.left - 10 - box.x);
+      else if (pr.right < box.x + safeRight - 48) safeLeft = Math.max(safeLeft, pr.right + 10 - box.x);
+    }
+    const dist = Math.min(
+      54,
+      Math.max(28, Math.round(a.cw * 0.13)),
+      Math.max(24, Math.floor((safeRight - safeLeft) * 0.45))
+    );
+    let x0, x1;
+    if (wakeDir > 0) {
+      x0 = Math.min(safeRight - dist, Math.max(safeLeft, a.ox + a.cw * 0.68));
+      x1 = Math.min(safeRight, x0 + dist);
+    } else {
+      x0 = Math.min(safeRight, Math.max(safeLeft + dist, a.ox + a.cw * 0.84));
+      x1 = Math.max(safeLeft, x0 - dist);
+    }
+    const p0 = {x: x0, y: dragY};
+    const p1 = {x: x1, y: dragY};
+    const outPath = Array.from({length: 13}, (_, i) => ({x: p0.x + (p1.x - p0.x) * i / 12, y: dragY}));
+    const backPath = Array.from({length: 13}, (_, i) => ({x: p1.x + (p0.x - p1.x) * i / 12, y: dragY}));
     flashWake(box, p0, p1);
-    await dragPath(checkFn, outPath, 20, 20);
+    await dragPath(checkFn, outPath, 18, 90);
     await wait(160);
-    await dragPath(checkFn, backPath, 20, 20);
+    await dragPath(checkFn, backPath, 18, 90);
     try { mouse(inputTarget(checkFn(), p0), 'move', 0); } catch {}
     try {
       window.dispatchEvent(new MouseEvent('mousemove', {
@@ -625,15 +662,28 @@
   function scheduleBg(delayOverride) {
     clearTimeout(bgTimer);
     const seq = ++bgSeq;
-    if (!bgEnabled() || document.hidden) return;
+    if (!bgEnabled()) return;
     let delay = delayOverride;
     if (delay === undefined) {
-      const due = [nextAwakeAt];
+      const due = [];
+      if ($('awake').checked) due.push(nextAwakeAt);
       if ($('autoOrder').checked) due.push(nextOrderAt);
       if ($('autoPearl').checked) due.push(nextPearlAt);
-      delay = Math.max(500, Math.min(...due) - Date.now());
+      delay = due.length ? Math.max(500, Math.min(...due) - Date.now()) : AWAKE_INTERVAL;
     }
-    bgTimer = setTimeout(() => backgroundTick(seq), delay);
+    let fired = false;
+    const fire = () => {
+      if (fired || seq !== bgSeq || !bgEnabled()) return;
+      fired = true;
+      clearTimeout(bgTimer);
+      backgroundTick(seq);
+    };
+    bgTimer = setTimeout(fire, delay);
+    if (document.hidden && delay >= 40 && delay <= 25000 && typeof chrome !== 'undefined' && chrome?.runtime?.sendMessage) {
+      try {
+        Promise.resolve(chrome.runtime.sendMessage({kind: 'garden-wait', ms: delay})).then(fire, () => {});
+      } catch {}
+    }
   }
   function disableAwake(message) {
     wakeUnknownSeen = false;
@@ -642,6 +692,8 @@
     scheduleBg();
   }
   function disableAutoOrder(message) {
+    consecutiveOrderErrors = 0;
+    lastOrderErrorAt = 0;
     $('autoOrder').checked = false;
     $('orderActivity').textContent = message;
     scheduleBg();
@@ -690,8 +742,66 @@
     orderSessionTotal = 0;
     renderOrderStats();
   }
+  function triggerPageReload(reason, {manual = false} = {}) {
+    const now = Date.now();
+    if (!manual) {
+      const lastReload = Number(readSession(RELOAD_AT_KEY) || 0);
+      if (lastReload && now - lastReload < AUTO_RELOAD_COOLDOWN_MS) {
+        const leftSec = Math.ceil((AUTO_RELOAD_COOLDOWN_MS - (now - lastReload)) / 1000);
+        addLog('WARN', '距上次自动刷新不足 2 分钟（剩余 ' + leftSec + 's 冷却），暂不重复刷新');
+        consecutiveOrderErrors = 0;
+        lastOrderErrorAt = 0;
+        return false;
+      }
+    }
+    const payload = {
+      at: now,
+      reason: String(reason || '').slice(0, 120),
+      awake: $('awake').checked,
+      autoOrder: $('autoOrder').checked,
+      autoPearl: $('autoPearl').checked,
+      orderSessionStart,
+      orderSessionTotal
+    };
+    writeSession(RESUME_STORAGE_KEY, JSON.stringify(payload));
+    if (!manual) writeSession(RELOAD_AT_KEY, String(now));
+    consecutiveOrderErrors = 0;
+    lastOrderErrorAt = 0;
+    addLog('WARN', (manual ? '手动刷新重进：' : '连续异常 ' + AUTO_RELOAD_THRESHOLD + ' 次，自动刷新页面重置视角：') + payload.reason);
+    $('orderActivity').textContent = '正在刷新页面并自动恢复挂机…';
+    $('status').textContent = '正在刷新页面重置游戏视角，加载后将自动点击「开始游戏」并恢复…';
+    epoch++;
+    bgSeq++;
+    clearTimeout(bgTimer);
+    clearInit();
+    try {
+      location.reload();
+    } catch (err) {
+      addLog('ERR', '触发页面刷新失败: ' + (err && err.message ? err.message : err));
+      return false;
+    }
+    return true;
+  }
+  function recordOrderError(reason) {
+    if (!$('autoOrder').checked) return false;
+    const now = Date.now();
+    if (lastOrderErrorAt && now - lastOrderErrorAt > 300000) {
+      consecutiveOrderErrors = 0;
+    }
+    lastOrderErrorAt = now;
+    consecutiveOrderErrors++;
+    if (consecutiveOrderErrors >= AUTO_RELOAD_THRESHOLD) {
+      return triggerPageReload(reason);
+    }
+    return false;
+  }
+  if ($('reloadGame')) {
+    $('reloadGame').onclick = () => triggerPageReload('手动刷新重进', {manual: true});
+  }
 
   $('autoOrder').onchange = () => {
+    consecutiveOrderErrors = 0;
+    lastOrderErrorAt = 0;
     if (!$('autoOrder').checked) {
       addLog('INFO', '持续自动接单已关闭');
       return disableAutoOrder('持续自动接单已关闭。');
@@ -705,7 +815,7 @@
       lastCanvasInputAt = now;
       nextAwakeAt = Math.max(nextAwakeAt, now + AWAKE_INTERVAL);
     }
-    addLog('INFO', '开启持续自动接单（每 10s 巡检 + 自动联动防锁屏）');
+    addLog('INFO', '开启持续自动接单（每 10s 静默巡检，锁屏自动滑动解锁，空闲不拖动画面）');
     $('orderActivity').textContent = '正在巡检花屋顾客…';
     scheduleBg(0);
   };
@@ -876,7 +986,7 @@
     const id = epoch;
     let source, retryDelay;
     const check = () => {
-      if (document.hidden || busy || seq !== bgSeq || !bgEnabled()) {
+      if (busy || seq !== bgSeq || !bgEnabled()) {
         const err = Error('已暂停。');
         err.paused = true;
         throw err;
@@ -892,55 +1002,24 @@
       if (result.error) throw Error(result.error);
       return result.value;
     }
-    async function runAwakeCycle(content) {
+    async function runAwakeCycle() {
       nextAwakeAt = Date.now() + AWAKE_INTERVAL;
-      const area = content || fallbackArea(source.box);
-      if (orderPoints.length || $('points').children.length) {
-        const visTop = Math.max(area.oy + 24, -source.box.y + 40);
-        const visBot = Math.min(area.oy + area.ch - 24, source.box.vh - source.box.y - 40);
-        const clampY = y => visTop <= visBot ? Math.max(visTop, Math.min(visBot, y)) : (visTop + visBot) * 0.5;
-        if (!source.isLyra) {
-          for (const offset of [0, 5]) {
-            const p = {x: area.ox + area.cw * 0.5 + offset, y: clampY(area.oy + area.ch * 0.4)};
-            mouse(inputTarget(check(), p), 'move', 0);
-          }
-          $('activity').textContent = '预览标记中，本次仅微移指针 · ' + stampNow();
-        } else {
-          $('activity').textContent = '预览标记中，跳过本次拖动 · ' + stampNow();
-        }
-      } else {
-        await performKeepAwakeDrag(check, source, area);
+      wakeCount++;
+      const engine = source.isLyra ? 'Lyra' : 'PaladinX';
+      $('activity').textContent = '保持唤醒监测中（画面正常，不拖动页面 · ' + engine + '）· 已巡检 ' + wakeCount + ' 次 · ' + stampNow();
+      if (wakeCount === 1 || wakeCount % 20 === 0) {
+        addLog('INFO', '唤醒巡检 #' + wakeCount + '（画面正常，未拖动页面）');
       }
     }
     try {
       const now = Date.now();
-      const autoKeepAwake = bgEnabled();
       const orderDue = $('autoOrder').checked && now >= nextOrderAt;
       const pearlDue = $('autoPearl').checked && now >= nextPearlAt;
-      const awakeDue = autoKeepAwake && now >= nextAwakeAt && (
-        $('awake').checked || (now - lastCanvasInputAt >= AWAKE_INTERVAL - 500)
-      );
-      if (!orderDue && !pearlDue && !awakeDue) {
-        if (autoKeepAwake && now >= nextAwakeAt) {
-          nextAwakeAt = Math.max(nextAwakeAt + 500, lastCanvasInputAt + AWAKE_INTERVAL);
-        }
-        return;
-      }
+      const awakeDue = $('awake').checked && now >= nextAwakeAt;
+      if (!orderDue && !pearlDue && !awakeDue) return;
       source = game();
       listen(source.doc);
-      let view;
-      try {
-        view = await screen();
-      } catch (e) {
-        if (!e.transient && !e.paused && awakeDue && !orderDue && !pearlDue &&
-            !e.message.includes('已暂停') && !e.message.includes('已停止') && !e.message.includes('变化')) {
-          addLog('WARN', '后台识图异常但触发保活拖动: ' + (e.message || e));
-          await performKeepAwakeDrag(check, source, null);
-          nextAwakeAt = Date.now() + AWAKE_INTERVAL;
-          return;
-        }
-        throw e;
-      }
+      let view = await screen();
       if (view.screen === 'sleep') {
         const updateSleepMsg = msg => {
           if ($('awake').checked) $('activity').textContent = msg;
@@ -984,26 +1063,19 @@
         view = res.view;
         if (view.screen !== 'garden' && !bgKeep.includes(view.screen)) {
           if (res.started) {
+            consecutiveOrderErrors = 0;
+            lastOrderErrorAt = 0;
+            postReloadGraceUntil = Date.now() + 25000;
             updateDueStatus('已点击「开始游戏」，等待进入花园… · ' + stampNow());
             retryDelay = 5000;
             return;
           }
-          if (awakeDue) {
-            await performKeepAwakeDrag(check, source, view.content);
-            const nextNow = Date.now();
-            nextAwakeAt = nextNow + AWAKE_INTERVAL;
-            if (orderDue) {
-              nextOrderAt = nextNow + ORDER_INTERVAL;
-              $('orderActivity').textContent = '已尝试关闭弹窗，仍未回到花园 · ' + stampNow();
-            }
-            if (pearlDue) {
-              nextPearlAt = nextNow + PEARL_INTERVAL;
-              $('pearlActivity').textContent = '已尝试关闭弹窗，仍未回到花园 · ' + stampNow();
-            }
+          if (orderDue && Date.now() >= postReloadGraceUntil && recordOrderError('清理弹窗后仍停留在 ' + view.screen)) {
             return;
           }
           updateDueStatus('已尝试关闭弹窗，仍未回到花园 · ' + stampNow());
           const nextNow = Date.now();
+          if (awakeDue) nextAwakeAt = nextNow + AWAKE_INTERVAL;
           if (orderDue) nextOrderAt = nextNow + ORDER_INTERVAL;
           if (pearlDue) nextPearlAt = nextNow + PEARL_INTERVAL;
           return;
@@ -1014,13 +1086,14 @@
         if (orderDue) {
           nextOrderAt = Date.now() + ORDER_INTERVAL;
           const openOrder = ORDER_SCREENS.includes(view.screen);
-          const needsFrame = !openOrder && (!view.hasHouse || !isHouseWellFramed(view.houseNorm));
+          const needsFrame = !openOrder && !view.hasHouse;
           const pending = openOrder || (view.hasHouse && view.customers.some(c => !isSkippedCustomer(c, autoSkipped)));
           if (pending || needsFrame) {
             const orderRes = await runOrders({fromAuto: true});
+            if (orderRes && orderRes.reloaded) return;
             const doneNow = Date.now();
             nextOrderAt = doneNow + (orderRes && orderRes.retryMs ? orderRes.retryMs : ORDER_INTERVAL);
-            if (autoKeepAwake) nextAwakeAt = doneNow + AWAKE_INTERVAL;
+            if ($('awake').checked) nextAwakeAt = doneNow + AWAKE_INTERVAL;
             return;
           }
           $('orderActivity').textContent = (view.customers.length ? '暂无可接顾客（已跳过缺料）· ' : '巡检完成，暂无可接顾客 · ') + stampNow();
@@ -1039,11 +1112,11 @@
           await runPearlCheck({fromAuto: true, allowPan: true});
           const doneNow = Date.now();
           nextPearlAt = doneNow + PEARL_INTERVAL;
-          if (autoKeepAwake) nextAwakeAt = doneNow + AWAKE_INTERVAL;
+          if ($('awake').checked) nextAwakeAt = doneNow + AWAKE_INTERVAL;
           return;
         }
         if (awakeDue && Date.now() >= nextAwakeAt) {
-          await runAwakeCycle(view.content);
+          await runAwakeCycle();
         }
       } else {
         const msg = '当前有业务弹窗或花田菜单，本次跳过 · ' + stampNow();
@@ -1056,7 +1129,7 @@
           $('pearlActivity').textContent = msg;
         }
         if (awakeDue && Date.now() >= nextAwakeAt) {
-          await runAwakeCycle(view.content);
+          await runAwakeCycle();
         }
       }
     } catch (e) {
@@ -1072,7 +1145,8 @@
         } else {
           const msg = e.message || '';
           const fatalPage = /当前页面不是目标游戏/.test(msg);
-          const recoverable = /窗口或画布位置变化|游戏标签页已切换|可见区域|滑条|未确认唤醒|遮挡/.test(msg);
+          const tabUnavailable = /游戏标签页已切换|浏览器窗口已最小化/.test(msg);
+          const recoverable = /窗口或画布位置变化|游戏标签页已切换|浏览器窗口已最小化|可见区域|滑条|未确认唤醒|遮挡/.test(msg);
           addLog('ERR', '后台巡检异常' + (fatalPage ? '[致命]' : '') + ': ' + msg);
           if ($('awake').checked) {
             if (fatalPage) disableAwake('已暂停。' + msg);
@@ -1083,8 +1157,13 @@
           }
           if ($('autoOrder').checked) {
             if (fatalPage) disableAutoOrder('已暂停。' + msg);
-            else {
-              $('orderActivity').textContent = '接单巡检异常，等待重试（' + msg + '）· ' + stampNow();
+            else if (tabUnavailable) {
+              $('orderActivity').textContent = '等待切回游戏标签页/还原窗口（' + msg + '）· ' + stampNow();
+              nextOrderAt = Date.now() + 4800;
+              retryDelay = 5000;
+            } else {
+              if (recordOrderError(msg)) return;
+              $('orderActivity').textContent = '接单巡检异常，等待重试（连续第 ' + consecutiveOrderErrors + '/' + AUTO_RELOAD_THRESHOLD + ' 次：' + msg + '）· ' + stampNow();
               nextOrderAt = Date.now() + 4800;
               retryDelay = 5000;
             }
@@ -1249,20 +1328,20 @@
       }
     }
 
-    if (ui.screen === 'garden' && ui.hasHouse && ui.houseNorm && !isHouseWellFramed(ui.houseNorm)) {
+    if (forceZoom && ui.screen === 'garden' && ui.hasHouse && ui.houseNorm && !isHouseWellFramed(ui.houseNorm)) {
       for (let step = 0; step < 2; step++) {
         const h = ui.houseNorm;
         const z = h.zoom || 1;
         const tx = z <= 0.75 ? 160 : 252;
         const ty = z <= 0.75 ? 420 : Math.min(545, Math.max(465, Math.round(220 + 225 * z)));
         const dxRel = Math.max(-0.40, Math.min(0.40, (tx - h.x) / 503));
-        const dyRel = Math.max(-0.32, Math.min(0.32, (ty - h.y) / 894));
-        if (Math.hypot(dxRel, dyRel) < 0.04) break;
+        const dyRel = Math.max(-0.28, Math.min(0.28, (ty - h.y) / 894));
+        if (Math.hypot(dxRel, dyRel) < 0.08) break;
         $('status').textContent = z <= 0.75
           ? '正在微调全景视角（花屋 + 珍珠蚌）…'
           : '正在将花屋移至画面中央以便看全所有顾客…';
         phase = 'button';
-        await panMap(id, [0.5 - dxRel * 0.5, 0.52 - dyRel * 0.5], [0.5 + dxRel * 0.5, 0.52 + dyRel * 0.5], safeArea(ui));
+        await panMap(id, [0.5 - dxRel * 0.5, 0.44 - dyRel * 0.5], [0.5 + dxRel * 0.5, 0.44 + dyRel * 0.5], safeArea(ui));
         await wait(450);
         const next = await read(id, 'order-ui');
         if (next.screen !== 'garden') return next;
@@ -1402,7 +1481,11 @@
           if (ORDER_SCREENS.includes(checkedUi.screen)) modal = checkedUi;
           else if (checkedUi.screen === 'garden' && !checkedUi.hasHouse) {
             if (fromAuto) {
-              $('orderActivity').textContent = '未找到花屋，下轮巡检继续尝试 · ' + stampNow();
+              if (recordOrderError('寻路后仍未识别到花屋')) {
+                setBusyUI(false);
+                return {reloaded: true};
+              }
+              $('orderActivity').textContent = '未找到花屋（连续第 ' + consecutiveOrderErrors + '/' + AUTO_RELOAD_THRESHOLD + ' 次），下轮巡检继续尝试 · ' + stampNow();
               return reset('当前未识别到花屋，下轮继续尝试。');
             }
             return reset('未在周边视野找到花屋，请手动将花屋移到画面中后重试。');
@@ -1550,6 +1633,8 @@
         }
         if (back.screen !== 'garden') throw Error('关闭奖励弹窗后未回到花园，已停止。');
         doneOrders++;
+        consecutiveOrderErrors = 0;
+        lastOrderErrorAt = 0;
         if (!orderSessionStart) orderSessionStart = stampNow();
         orderSessionTotal++;
         renderOrderStats();
@@ -1573,6 +1658,7 @@
       if (id === epoch) {
         const msg = e.message || '未知错误';
         const fatalPage = /当前页面不是目标游戏/.test(msg);
+        const tabUnavailable = /游戏标签页已切换|浏览器窗口已最小化/.test(msg);
         addLog('ERR', (fromAuto ? '自动接单异常' : '接单异常') + '（已交付 ' + doneOrders + ' 单）: ' + msg);
         if (fromAuto) {
           if (fatalPage) {
@@ -1580,7 +1666,13 @@
             reset((doneOrders ? '已交付 ' + doneOrders + ' 单。' : '') + msg);
           } else {
             const shortMsg = msg.replace(/[，。]?已停止[。]?$/, '');
-            $('orderActivity').textContent = '本轮异常（' + shortMsg + '），5 秒后自动重试 · ' + stampNow();
+            if (!tabUnavailable && recordOrderError(shortMsg)) {
+              setBusyUI(false);
+              return {reloaded: true};
+            }
+            $('orderActivity').textContent = tabUnavailable
+              ? ('等待切回游戏标签页/还原窗口（' + shortMsg + '）· ' + stampNow())
+              : ('本轮异常（' + shortMsg + '，连续第 ' + consecutiveOrderErrors + '/' + AUTO_RELOAD_THRESHOLD + ' 次），5 秒后自动重试 · ' + stampNow());
             reset((doneOrders ? '已交付 ' + doneOrders + ' 单，' : '') + '本轮遇到异常（' + shortMsg + '），持续自动接单保持开启并将自动重试。');
             return {retryMs: 5000};
           }
@@ -1845,6 +1937,52 @@
   }
 
   $('pearlRun').onclick = () => runPearlCheck({fromAuto: false, allowPan: true});
+  function restoreAutoResumeIfNeeded() {
+    if (resumeHandled) return;
+    resumeHandled = true;
+    const raw = readSession(RESUME_STORAGE_KEY);
+    if (!raw) return;
+    removeSession(RESUME_STORAGE_KEY);
+    let st = null;
+    try { st = JSON.parse(raw); } catch { return; }
+    if (!st || typeof st !== 'object' || !st.at || Date.now() - st.at > RESUME_TTL_MS) return;
+    const now = Date.now();
+    postReloadGraceUntil = now + 45000;
+    if (st.orderSessionStart) orderSessionStart = st.orderSessionStart;
+    if (typeof st.orderSessionTotal === 'number' && st.orderSessionTotal >= 0) {
+      orderSessionTotal = st.orderSessionTotal;
+    }
+    renderOrderStats();
+    addLog('INFO', '刷新重进恢复成功（上次原因: ' + (st.reason || '未知') + '，累计保留 ' + orderSessionTotal + ' 单），等待自动点击「开始游戏」并继续挂机');
+    const anyResume = !!(st.awake || st.autoOrder || st.autoPearl);
+    if (st.awake) {
+      $('awake').checked = true;
+      wakeCount = 0;
+      wakeUnknownSeen = false;
+      nextAwakeAt = now + AWAKE_INTERVAL;
+      $('activity').textContent = '刷新后已恢复保持唤醒，等待初始化完成…';
+    }
+    if (st.autoOrder) {
+      $('autoOrder').checked = true;
+      consecutiveOrderErrors = 0;
+      lastOrderErrorAt = 0;
+      nextOrderAt = 0;
+      lastCanvasInputAt = now;
+      if (!st.awake) nextAwakeAt = Math.max(nextAwakeAt, now + AWAKE_INTERVAL);
+      $('orderActivity').textContent = '刷新后已恢复自动接单，等待自动点击「开始游戏」…';
+    }
+    if (st.autoPearl) {
+      $('autoPearl').checked = true;
+      nextPearlAt = now + PEARL_INTERVAL;
+      lastCanvasInputAt = now;
+      if (!st.awake) nextAwakeAt = Math.max(nextAwakeAt, now + AWAKE_INTERVAL);
+      $('pearlActivity').textContent = '刷新后已恢复自动巡检珍珠蚌，等待进入花园…';
+    }
+    if (anyResume) {
+      $('status').textContent = '已自动刷新恢复，等待点击「开始游戏」并继续挂机…';
+      scheduleBg(2500);
+    }
+  }
   function tryAttach() {
     initTimer = 0;
     if (!host.isConnected) return;
@@ -1861,6 +1999,7 @@
           addLog('WARN', '游戏画面底部超出窗口可视区域 ' + bottomClip + 'px（box.h=' + Math.round(g.box.h) + ', vh=' + Math.round(g.box.vh) + '），若识别不到底部按钮可按 Cmd/Ctrl+- 稍微缩小页面');
         }
       }
+      restoreAutoResumeIfNeeded();
     } catch (e) {
       if (e.transient && host.isConnected) {
         if (!busy && !orderPoints.length) {

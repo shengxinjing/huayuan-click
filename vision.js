@@ -605,10 +605,10 @@ function isGreenActionButton(data, cx, cy, drawH = H, topY = 0) {
       const r = data[i], g = data[i + 1], b = data[i + 2];
       total++;
       if (g > 160 && g - b > 50 && g - r > 12) green++;
-      if (r > 225 && g > 225 && b > 210) white++;
+      if (r > 205 && g > 215 && b > 175) white++;
     }
   }
-  return total >= 200 && green / total >= 0.45 && white / total >= 0.08;
+  return total >= 200 && green / total >= 0.45 && white / total >= 0.05;
 }
 
 function isYellowActionButton(data, cx, cy, drawH = H, topY = 0) {
@@ -669,12 +669,6 @@ function detectOrderModal(data, drawH = H, topY = 0) {
     const make = locateClamped(data, markers.orderMake, rightX, noStock.y, 20, 14, 26, 14, drawH, topY);
     const quick = detectQuickDeliverBox(data, rightX, noStock.y, drawH, topY);
     const quickMeta = quick ? {quickDeliver: {checked: quick.checked, checkbox: quick.checkbox}} : {};
-    if (deliver && deliver.score < 17 && (!make || deliver.score < make.score)) {
-      return {screen: 'order-deliver', button: {x: deliver.x, y: deliver.y}, close: {x: close.x, y: close.y}, ...quickMeta};
-    }
-    if (make && (!deliver || make.score < deliver.score)) {
-      return {screen: 'order-make', button: {x: make.x, y: make.y}, close: {x: close.x, y: close.y}, ...quickMeta};
-    }
     if (quick && isGreenActionButton(data, rightX, noStock.y, drawH, topY)) {
       return {
         screen: 'order-quick-deliver',
@@ -683,6 +677,12 @@ function detectOrderModal(data, drawH = H, topY = 0) {
         insufficient: hasQuickOrderInsufficient(data, noStock.y, drawH, topY),
         ...quickMeta
       };
+    }
+    if (deliver && deliver.score < 17 && (!make || deliver.score < make.score)) {
+      return {screen: 'order-deliver', button: {x: deliver.x, y: deliver.y}, close: {x: close.x, y: close.y}, ...quickMeta};
+    }
+    if (make && (!deliver || make.score < deliver.score)) {
+      return {screen: 'order-make', button: {x: make.x, y: make.y}, close: {x: close.x, y: close.y}, ...quickMeta};
     }
     if (deliver) {
       return {screen: 'order-deliver', button: {x: deliver.x, y: deliver.y}, close: {x: close.x, y: close.y}, ...quickMeta};
@@ -705,7 +705,7 @@ function detectOrderModal(data, drawH = H, topY = 0) {
     if (btnCand) {
       const quick2 = detectQuickDeliverBox(data, btnCand.x, btnCand.y, drawH, topY);
       const qMeta = quick2 ? {quickDeliver: {checked: quick2.checked, checkbox: quick2.checkbox}} : {};
-      if (btnCand.kind === 'deliver' && btnCand.score >= 17 && quick2 && isGreenActionButton(data, btnCand.x, btnCand.y, drawH, topY)) {
+      if (quick2 && isGreenActionButton(data, btnCand.x, btnCand.y, drawH, topY)) {
         return {
           screen: 'order-quick-deliver',
           button: {x: btnCand.x, y: btnCand.y},
