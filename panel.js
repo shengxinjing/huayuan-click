@@ -30,6 +30,10 @@
       input[type=checkbox][role=switch]:checked::before {transform:translateX(13px)}
       #activity,#orderActivity,#pearlActivity {font-size:12px;color:#52685c}
       .stats-bar {margin:0 0 8px;padding:6px 9px;border-radius:8px;background:#f5efe0;color:#7a4b0c;font-size:12px;font-weight:600;line-height:1.4}
+      .limit-row {display:flex;align-items:center;gap:6px;margin:6px 0 4px;font-size:12px;color:#3d574c}
+      .limit-row input {width:76px;margin-left:auto;padding:4px 7px;border:1px solid #cfdcd0;border-radius:7px;background:#fff;color:#22443c;font:600 12px system-ui;text-align:right}
+      .limit-row input:focus {outline:none;border-color:#16664f}
+      .limit-row .unit {color:#52685c;flex:none}
       .log-head {display:flex;align-items:center;gap:6px;margin:12px 0 6px;border-top:1px solid #e0e7db;padding-top:10px;font-size:13px;font-weight:600}
       .log-btn {font:600 11px system-ui;padding:4px 8px;border-radius:6px}
       #logBox {width:100%;height:96px;resize:vertical;padding:6px 8px;border:1px solid #d5dfd5;border-radius:8px;background:#f6f8f4;color:#2c433b;font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;user-select:text;white-space:pre-wrap}
@@ -49,7 +53,7 @@
     <div id="wakeFx"></div>
     <aside>
       <header><svg viewBox="0 0 32 32" aria-hidden="true"><path stroke="#16664f" stroke-width="2" fill="none" d="M16 16v14m0-3Q6 27 4 20q9-1 12 7m0 0q3-8 12-7-2 7-12 7"/><path fill="#ed9e2b" d="M16 18C6 18 4 8 5 4q6 0 8 5l3-8 3 8q2-5 8-5c1 4-1 14-11 14"/></svg>
-        花田点选助手 <small style="display:inline;margin:0;font-weight:500;color:#52685c">v0.5.12</small><button id="close" aria-label="关闭">×</button></header>
+        花田点选助手 <small style="display:inline;margin:0;font-weight:500;color:#52685c">v0.5.13</small><button id="close" aria-label="关闭">×</button></header>
       <div id="status" role="status">仅在当前游戏页生效；可先点「拖动测试」或开启保持唤醒。</div>
       <label>保持花园唤醒<input type="checkbox" role="switch" id="awake" aria-describedby="activity"></label>
       <div class="row"><button id="wakeTest">拖动测试</button><button id="frameView">全景视野</button><button id="reloadGame">刷新重进</button><button id="stop" hidden>停止</button></div>
@@ -58,6 +62,7 @@
       <div id="orderStats" class="stats-bar" role="status">尚未开始接单 · 累计 0 单</div>
       <div class="row"><button id="orderScan">识别顾客</button><button id="orderRun">一键接单</button></div>
       <label>持续自动接单<input type="checkbox" role="switch" id="autoOrder" aria-describedby="orderActivity"></label>
+      <div class="limit-row"><span>接满停止上限</span><input type="number" id="orderLimit" min="0" step="1" inputmode="numeric" placeholder="不限" aria-label="接单数量上限"><span class="unit">单</span></div>
       <div id="orderActivity" role="status">首次自动拉到最大视野（Ctrl+滚轮），每 10 秒静默巡检花屋绿色对勾与感叹号，空闲不拖动、锁屏自动滑动解锁；找不到花屋最多拖动 4 次后自动刷新并重新拉大视野接单；支持自动勾选「快速交付」一步制作交付。</div>
       <div class="section-title">珍珠蚌雇人（桥右侧）</div>
       <div class="row"><button id="pearlScan">预览3格</button><button id="pearlRun">检查并雇人</button></div>
@@ -85,7 +90,7 @@
     });
   };
   const stampNow = () => new Date().toTimeString().slice(0,8);
-  const PANEL_VERSION = '0.5.12';
+  const PANEL_VERSION = '0.5.13';
   const MAX_LOGS = 60;
   const logEntries = [];
   function addLog(level, msg) {
@@ -114,7 +119,7 @@
       '花田点选助手 v' + PANEL_VERSION,
       'URL=' + location.href,
       'engine=' + engine + ' box=' + boxDesc + ' vp=' + innerWidth + 'x' + innerHeight + ' dpr=' + dpr + ' bottomClip=' + bottomClip + 'px hidden=' + document.hidden,
-      'switches=[唤醒:' + $('awake').checked + ', 自动接单:' + $('autoOrder').checked + ', 自动珍珠:' + $('autoPearl').checked + '] wakeCount=' + wakeCount + ' errStreak=' + consecutiveOrderErrors,
+      'switches=[唤醒:' + $('awake').checked + ', 自动接单:' + $('autoOrder').checked + ', 自动珍珠:' + $('autoPearl').checked + '] wakeCount=' + wakeCount + ' errStreak=' + consecutiveOrderErrors + ' limit=' + (getOrderLimit() || '不限'),
       'stats=' + ($('orderStats')?.textContent || ''),
       '--- LOGS (' + logEntries.length + ') ---'
     ].join('\n');
@@ -683,12 +688,34 @@
     } catch (e) { if (id === epoch) { addLog('ERR', '拖动测试失败: ' + (e.message || e)); reset(e.message); } }
   };
   let orderSessionStart = '', orderSessionTotal = 0;
+  function getOrderLimit() {
+    const el = $('orderLimit');
+    if (!el) return 0;
+    const raw = String(el.value ?? '').trim();
+    if (!raw) return 0;
+    const n = Math.floor(Number(raw));
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  }
   function renderOrderStats() {
     const el = $('orderStats');
     if (!el) return;
+    const lim = getOrderLimit();
+    const countText = lim > 0 ? (orderSessionTotal + '/' + lim) : String(orderSessionTotal);
     el.textContent = orderSessionStart
-      ? ('自 ' + orderSessionStart + ' 开始接单 · 累计 ' + orderSessionTotal + ' 单')
-      : '尚未开始接单 · 累计 0 单';
+      ? ('自 ' + orderSessionStart + ' 开始接单 · 累计 ' + countText + ' 单')
+      : ('尚未开始接单 · 累计 ' + countText + ' 单');
+  }
+  function onOrderLimitChange() {
+    renderOrderStats();
+    const lim = getOrderLimit();
+    if ($('autoOrder').checked && !busy && lim > 0 && orderSessionTotal >= lim) {
+      addLog('INFO', '已达到设定接单上限（' + orderSessionTotal + '/' + lim + ' 单），自动停止持续接单');
+      disableAutoOrder('已达到设定上限（' + orderSessionTotal + '/' + lim + ' 单），持续自动接单已停止 · ' + stampNow());
+    }
+  }
+  if ($('orderLimit')) {
+    $('orderLimit').oninput = onOrderLimitChange;
+    $('orderLimit').onchange = onOrderLimitChange;
   }
   function startOrderSession() {
     orderSessionStart = stampNow();
@@ -713,6 +740,7 @@
       awake: $('awake').checked,
       autoOrder: $('autoOrder').checked,
       autoPearl: $('autoPearl').checked,
+      orderLimit: getOrderLimit(),
       orderSessionStart,
       orderSessionTotal
     };
@@ -768,7 +796,8 @@
       lastCanvasInputAt = now;
       nextAwakeAt = Math.max(nextAwakeAt, now + AWAKE_INTERVAL);
     }
-    addLog('INFO', '开启持续自动接单（每 10s 静默巡检，锁屏自动滑动解锁，空闲不拖动画面）');
+    const lim = getOrderLimit();
+    addLog('INFO', '开启持续自动接单（每 10s 静默巡检' + (lim > 0 ? '，上限 ' + lim + ' 单' : '') + '，锁屏自动滑动解锁，空闲不拖动画面）');
     $('orderActivity').textContent = '正在巡检花屋顾客…';
     scheduleBg(0);
   };
@@ -1037,6 +1066,12 @@
       wakeUnknownSeen = false;
       if (view.screen === 'garden' || bgKeep.includes(view.screen)) {
         if (orderDue) {
+          const lim = getOrderLimit();
+          if (lim > 0 && orderSessionTotal >= lim) {
+            addLog('INFO', '已达到设定接单上限（' + orderSessionTotal + '/' + lim + ' 单），自动停止持续接单');
+            disableAutoOrder('已达到设定上限（' + orderSessionTotal + '/' + lim + ' 单），持续自动接单已停止 · ' + stampNow());
+            return;
+          }
           nextOrderAt = Date.now() + ORDER_INTERVAL;
           const openOrder = ORDER_SCREENS.includes(view.screen);
           const needsFrame = !openOrder && !view.hasHouse;
@@ -1044,7 +1079,7 @@
           const pending = openOrder || (view.hasHouse && view.customers.some(c => !isSkippedCustomer(c, autoSkipped)));
           if (pending || needsFrame || needsWide) {
             const orderRes = await runOrders({fromAuto: true});
-            if (orderRes && orderRes.reloaded) return;
+            if (orderRes && (orderRes.reloaded || orderRes.reachedLimit)) return;
             const doneNow = Date.now();
             nextOrderAt = doneNow + (orderRes && orderRes.retryMs ? orderRes.retryMs : ORDER_INTERVAL);
             if ($('awake').checked) nextAwakeAt = doneNow + AWAKE_INTERVAL;
@@ -1391,7 +1426,7 @@
       startOrderSession();
     }
     orderPoints = [];
-    let doneOrders = 0, skippedCount = 0;
+    let doneOrders = 0, skippedCount = 0, reachedLimit = false;
     try {
       origin = game();
       listen(origin.doc);
@@ -1432,6 +1467,11 @@
       }
       for (let round = 0; round < 10; round++) {
         if (fromAuto && !$('autoOrder').checked) break;
+        const roundLimit = fromAuto ? getOrderLimit() : 0;
+        if (roundLimit > 0 && orderSessionTotal >= roundLimit) {
+          reachedLimit = true;
+          break;
+        }
         let c = null, modal = null, checkedUi = null;
         if (round === 0 && !initialQueue) {
           checkedUi = await ensureGarden(id, {keepScreens: ORDER_SCREENS});
@@ -1601,7 +1641,19 @@
         if (!orderSessionStart) orderSessionStart = stampNow();
         orderSessionTotal++;
         renderOrderStats();
+        const afterLimit = fromAuto ? getOrderLimit() : 0;
+        if (afterLimit > 0 && orderSessionTotal >= afterLimit) {
+          reachedLimit = true;
+          break;
+        }
         await wait(800);
+      }
+      if (fromAuto && reachedLimit) {
+        const lim = getOrderLimit();
+        addLog('INFO', '自动接单本轮交付 ' + doneOrders + ' 单，已达到设定上限（' + orderSessionTotal + '/' + lim + ' 单），自动停止持续接单');
+        disableAutoOrder('已达到设定上限（' + orderSessionTotal + '/' + lim + ' 单），持续自动接单已停止 · ' + stampNow());
+        reset('已完成设定目标：累计交付 ' + orderSessionTotal + '/' + lim + ' 单，已自动停止持续接单。');
+        return {reachedLimit: true};
       }
       const summary = doneOrders || skippedCount
         ? '完成。已交付 ' + doneOrders + ' 单' + (skippedCount ? '，跳过缺料 ' + skippedCount + ' 单' : '') + '。'
@@ -1915,9 +1967,14 @@
     if (typeof st.orderSessionTotal === 'number' && st.orderSessionTotal >= 0) {
       orderSessionTotal = st.orderSessionTotal;
     }
+    if ($('orderLimit')) {
+      $('orderLimit').value = (typeof st.orderLimit === 'number' && st.orderLimit > 0) ? String(Math.floor(st.orderLimit)) : '';
+    }
     renderOrderStats();
-    addLog('INFO', '刷新重进恢复成功（上次原因: ' + (st.reason || '未知') + '，累计保留 ' + orderSessionTotal + ' 单），等待自动点击「开始游戏」并继续挂机');
-    const anyResume = !!(st.awake || st.autoOrder || st.autoPearl);
+    const resumeLimit = getOrderLimit();
+    const limitReached = !!(st.autoOrder && resumeLimit > 0 && orderSessionTotal >= resumeLimit);
+    addLog('INFO', '刷新重进恢复成功（上次原因: ' + (st.reason || '未知') + '，累计保留 ' + orderSessionTotal + (resumeLimit > 0 ? '/' + resumeLimit : '') + ' 单），等待自动点击「开始游戏」并继续挂机');
+    const anyResume = !!(st.awake || (st.autoOrder && !limitReached) || st.autoPearl);
     if (st.awake) {
       $('awake').checked = true;
       wakeCount = 0;
@@ -1926,13 +1983,18 @@
       $('activity').textContent = '刷新后已恢复保持唤醒，等待初始化完成…';
     }
     if (st.autoOrder) {
-      $('autoOrder').checked = true;
-      consecutiveOrderErrors = 0;
-      lastOrderErrorAt = 0;
-      nextOrderAt = 0;
-      lastCanvasInputAt = now;
-      if (!st.awake) nextAwakeAt = Math.max(nextAwakeAt, now + AWAKE_INTERVAL);
-      $('orderActivity').textContent = '刷新后已恢复自动接单，等待自动点击「开始游戏」…';
+      if (limitReached) {
+        addLog('INFO', '刷新恢复后已达到设定接单上限（' + orderSessionTotal + '/' + resumeLimit + ' 单），持续自动接单保持关闭');
+        disableAutoOrder('已达到设定上限（' + orderSessionTotal + '/' + resumeLimit + ' 单），持续自动接单已停止 · ' + stampNow());
+      } else {
+        $('autoOrder').checked = true;
+        consecutiveOrderErrors = 0;
+        lastOrderErrorAt = 0;
+        nextOrderAt = 0;
+        lastCanvasInputAt = now;
+        if (!st.awake) nextAwakeAt = Math.max(nextAwakeAt, now + AWAKE_INTERVAL);
+        $('orderActivity').textContent = '刷新后已恢复自动接单，等待自动点击「开始游戏」…';
+      }
     }
     if (st.autoPearl) {
       $('autoPearl').checked = true;
